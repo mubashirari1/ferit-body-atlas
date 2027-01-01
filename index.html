@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>FERIT Human Body Atlas</title>
+<style>
+*{box-sizing:border-box;margin:0;font-family:Inter,system-ui,Arial,sans-serif}body{background:#071018;color:#eef6ff;overflow:hidden}
+#app{display:flex;height:100dvh}#view{flex:1;position:relative;min-width:0}canvas{display:block;width:100%;height:100%;touch-action:none}
+header{position:absolute;top:14px;left:16px;z-index:5;pointer-events:none}header h1{font-size:clamp(22px,4vw,38px);letter-spacing:.5px}header h1 span{color:#37e0b0}header p{color:#a9c2d8;font-size:13px;margin-top:3px}
+.badge{display:inline-block;margin-top:8px;background:#0d2b2a;border:1px solid #1f6f5f;color:#7ff0cf;padding:5px 9px;border-radius:999px;font-size:11px}
+#layers{position:absolute;left:16px;bottom:16px;z-index:6;display:flex;gap:7px;flex-wrap:wrap}.btn,button{border:1px solid #28506e;background:#0c1d2c;color:#dff2ff;padding:10px 13px;border-radius:12px;cursor:pointer;font-weight:700}.btn.on{background:#0e7c66;border-color:#37e0b0;color:white}button:hover{filter:brightness(1.2)}
+#hint{position:absolute;right:14px;bottom:16px;color:#91abc2;font-size:12px;background:#081623cc;padding:8px 10px;border-radius:10px}
+aside{width:360px;max-width:42vw;background:#0a1724;border-left:1px solid #1d3a52;padding:16px;overflow:auto}
+.tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin-bottom:14px}.tabs button.on{background:#0e7c66}
+.card{background:#0e2133;border:1px solid #1e405d;border-radius:16px;padding:15px;margin-bottom:12px}.card h2{font-size:24px;margin-bottom:6px}.card h3{margin-bottom:8px}.muted{color:#a9c2d8;line-height:1.5;font-size:14px}.fact{background:#092a26;border-left:4px solid #37e0b0;padding:10px;border-radius:8px;margin-top:10px;line-height:1.45}
+.organ{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin:6px 0}.dot{width:14px;height:14px;border-radius:50%;flex:none}.organ small{display:block;color:#9db8ce;font-weight:500;margin-top:2px}
+.lesson{width:100%;text-align:left;margin:6px 0}.opt{width:100%;text-align:left;margin:6px 0}.good{background:#0e7c66!important}.bad{background:#8b2635!important}
+.label{position:absolute;transform:translate(-50%,-130%);background:#06121ddd;border:1px solid #2b6688;color:white;padding:3px 7px;border-radius:999px;font-size:11px;pointer-events:none;white-space:nowrap;z-index:4}
+#score{font-weight:800;color:#7ff0cf}
+@media(max-width:760px){#app{flex-direction:column}#view{height:58dvh;flex:none}aside{width:100%;max-width:none;flex:1;border-left:0;border-top:1px solid #1d3a52;padding:12px}header p{display:none}#hint{display:none}}
+</style></head><body>
+<div id="app"><main id="view">
+<header><h1>FERIT <span>Human Body Atlas</span></h1><p>Tap an organ • Drag to rotate • Pinch or scroll to zoom</p><span class="badge">Stylized learning model — not medical-grade</span></header>
+<div id="labels"></div>
+<div id="layers">
+<button class="btn layer on" data-layer="skin">Skin</button><button class="btn layer" data-layer="muscle">Muscle</button>
+<button class="btn layer" data-layer="skeleton">Skeleton</button><button class="btn layer on" data-layer="organs">Organs</button>
+<button class="btn" id="labelBtn">Labels</button><button class="btn" id="spinBtn">Spin</button>
+</div><div id="hint">Heart beats • Lungs breathe</div>
+</main>
+<aside>
+<div class="tabs"><button data-tab="info" class="on">Explore</button><button data-tab="lessons">Lessons</button><button data-tab="quiz">Quiz</button></div>
+<section id="tab-info">
+<div class="card"><h2 id="infoName">Human Body</h2><p class="muted" id="infoText">Choose a layer, rotate the body, and tap the brain, heart, lungs or another organ to learn what it does.</p><div class="fact" id="infoFact">Your body is made of systems that work together every second.</div></div>
+<div class="card"><h3>Organs</h3><div id="organList"></div></div>
+</section>
+<section id="tab-lessons" hidden><div class="card"><h3>Quick Lessons</h3><p class="muted">Pick a lesson. The atlas will focus the matching organ.</p><div id="lessonList"></div><div class="fact" id="lessonText">Start with the heart and lungs — they deliver oxygen to every cell.</div></div></section>
+<section id="tab-quiz" hidden><div class="card"><h3>Body Quiz</h3><p class="muted" id="quizQ"></p><div id="quizOpts"></div><p id="score"></p><button id="nextQ" style="margin-top:10px">Next Question</button></div></section>
+<p class="muted" style="font-size:12px">FERIT original educational model. For learning only; it does not replace medical advice or a real anatomy atlas.</p>
+</aside></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+<script>
+const ORGANS={
+brain:{name:'Brain',color:0xf2a7bb,css:'#f2a7bb',sub:'Control centre',text:'The brain controls thinking, memory, movement, senses and many automatic body functions.',fact:'The brain contains about 86 billion neurons and uses a large share of the body’s energy.'},
+heart:{name:'Heart',color:0xe63950,css:'#e63950',sub:'Pumps blood',text:'The heart is a muscular pump. It pushes oxygen-rich blood to the body and receives oxygen-poor blood back.',fact:'A resting heart usually beats about 60–100 times per minute.'},
+lungs:{name:'Lungs',color:0xf28ba8,css:'#f28ba8',sub:'Breathing',text:'The lungs take in oxygen from air and remove carbon dioxide when you breathe out.',fact:'Tiny air sacs called alveoli give the lungs a huge surface for gas exchange.'},
+liver:{name:'Liver',color:0x8b3a3a,css:'#b85450',sub:'Filter & factory',text:'The liver processes nutrients, makes bile, stores energy and helps remove harmful substances from blood.',fact:'The liver can regrow after part of it is removed.'},
+stomach:{name:'Stomach',color:0xf0a35e,css:'#f0a35e',sub:'Digestion',text:'The stomach mixes food with acid and enzymes, turning it into a liquid mixture for the intestines.',fact:'Stomach acid is strong, so the stomach lining constantly renews itself.'},
+intestines:{name:'Intestines',color:0xe77c8a,css:'#e77c8a',sub:'Absorb nutrients',text:'The small intestine absorbs most nutrients. The large intestine absorbs water and forms stool.',fact:'Folded and coiled, the intestines are several metres long.'},
+kidneys:{name:'Kidneys',color:0x9d4edd,css:'#b26be8',sub:'Clean the blood',text:'The kidneys filter blood, balance water and salts, and make urine to remove waste.',fact:'Healthy kidneys filter roughly 180 litres of fluid every day.'},
+bones:{name:'Skeleton',color:0xf4ead5,css:'#f4ead5',sub:'Support & protection',text:'Bones support the body, protect organs, store minerals and work with muscles to create movement.',fact:'Adults usually have 206 bones.'},
+muscles:{name:'Muscles',color:0xc73e54,css:'#c73e54',sub:'Movement',text:'Muscles contract to move bones, pump blood, breathe and keep posture.',fact:'The body has more than 600 skeletal muscles.'}
+};
+const view=document.getElementById('view'),labelsBox=document.getElementById('labels');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x071018);scene.fog=new THREE.Fog(0x071018,10,22);
+const camera=new THREE.PerspectiveCamera(42,1,.1,100);camera.position.set(0,2.2,9);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;view.prepend(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xbfe8ff,0x1a2b22,1.5));
+const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(4,7,6);sun.castShadow=true;scene.add(sun);
+const rim=new THREE.PointLight(0x37e0b0,18,15);rim.position.set(-4,3,-3);scene.add(rim);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(3.2,64),new THREE.MeshStandardMaterial({color:0x0d2b33,roughness:.35,metalness:.1}));
+floor.rotation.x=-Math.PI/2;floor.position.y=-2.65;floor.receiveShadow=true;scene.add(floor);
+const ring=new THREE.Mesh(new THREE.TorusGeometry(2.15,.025,10,100),new THREE.MeshBasicMaterial({color:0x37e0b0}));
+ring.rotation.x=Math.PI/2;ring.position.y=-2.62;scene.add(ring);
+
+const body=new THREE.Group();scene.add(body);
+const groups={skin:new THREE.Group(),muscle:new THREE.Group(),skeleton:new THREE.Group(),organs:new THREE.Group()};
+Object.values(groups).forEach(g=>body.add(g));groups.muscle.visible=false;groups.skeleton.visible=false;
+const pickables=[],organMeshes={};
+function mat(c,r=.65,extra={}){return new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:r,metalness:.03},extra))}
+function add(parent,geo,material,x=0,y=0,z=0,organ=null){const m=new THREE.Mesh(geo,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);if(organ){m.userData.organ=organ;pickables.push(m);(organMeshes[organ]??=[]).push(m)}return m}
+function ellipsoid(parent,c,x,y,z,sx,sy,sz,organ=null,rough=.55){const m=add(parent,new THREE.SphereGeometry(1,36,24),mat(c,rough),x,y,z,organ);m.scale.set(sx,sy,sz);return m}
+function capsule(parent,c,x,y,z,r,len,rz=0,organ=null,rough=.65){const m=add(parent,new THREE.CapsuleGeometry(r,len,8,18),mat(c,rough),x,y,z,organ);m.rotation.z=rz;return m}
+function limb(parent,c,side,upperY,lowerY,r,rz,organ=null){capsule(parent,c,side*.83,upperY,0,r,.72,side*rz,organ);capsule(parent,c,side*1.12,lowerY,0,r*.82,.68,side*rz*.55,organ)}
+// Skin layer: translucent so organs remain discoverable
+const skinC=0xd9a077;
+ellipsoid(groups.skin,skinC,0,2.62,0,.48,.58,.5);
+let torso=add(groups.skin,new THREE.CylinderGeometry(.58,.43,1.75,36),mat(skinC,.7,{transparent:true,opacity:.48}),0,1.18,0);torso.scale.z=.72;
+ellipsoid(groups.skin,skinC,0,1.98,0,.66,.48,.42);ellipsoid(groups.skin,skinC,0,.42,0,.5,.42,.38);
+[-1,1].forEach(s=>{limb(groups.skin,skinC,s,1.48,.55,.19,.48);capsule(groups.skin,skinC,s*.34,-.78,0,.24,1.05,s*.08);capsule(groups.skin,skinC,s*.42,-1.95,0,.19,.95,s*.04);ellipsoid(groups.skin,skinC,s*1.34,-.05,.05,.16,.28,.1);ellipsoid(groups.skin,skinC,s*.48,-2.52,.18,.2,.1,.38)});
+// Muscle layer
+const musC=0xb8324a;
+ellipsoid(groups.muscle,musC,0,2.62,0,.44,.54,.46,'muscles');
+let mt=add(groups.muscle,new THREE.CylinderGeometry(.54,.4,1.7,32),mat(musC,.58,{transparent:true,opacity:.72}),0,1.18,0,'muscles');mt.scale.z=.7;
+[-1,1].forEach(s=>{ellipsoid(groups.muscle,0xd94f63,s*.3,1.72,.3,.3,.34,.16,'muscles');limb(groups.muscle,musC,s,1.48,.55,.18,.48,'muscles');capsule(groups.muscle,musC,s*.34,-.78,0,.23,1.0,s*.08,'muscles');capsule(groups.muscle,musC,s*.42,-1.95,0,.18,.9,s*.04,'muscles')});
+for(let i=0;i<5;i++)ellipsoid(groups.muscle,i%2?0xc73e54:0xd94f63,(i%2?.18:-.18),1.15-i*.24,.34,.17,.11,.08,'muscles');
+// Skeleton
+const boneC=0xf4ead5;
+ellipsoid(groups.skeleton,boneC,0,2.66,0,.45,.54,.47,'bones');
+[-1,1].forEach(s=>ellipsoid(groups.skeleton,0x071018,s*.17,2.7,.43,.09,.11,.04));
+capsule(groups.skeleton,boneC,0,1.25,-.16,.11,1.55,0,'bones');
+for(let i=0;i<7;i++){const rib=add(groups.skeleton,new THREE.TorusGeometry(.58-i*.025,.035,8,40,Math.PI*1.55),mat(boneC,.8),0,1.92-i*.19,0,'bones');rib.rotation.set(Math.PI/2,0,Math.PI*.72);rib.scale.z=.72}
+[-1,1].forEach(s=>{limb(groups.skeleton,boneC,s,1.48,.55,.09,.48,'bones');capsule(groups.skeleton,boneC,s*.34,-.78,0,.12,1.05,s*.08,'bones');capsule(groups.skeleton,boneC,s*.42,-1.95,0,.1,.95,s*.04,'bones');ellipsoid(groups.skeleton,boneC,s*.34,-1.38,0,.17,.17,.17,'bones')});
+ellipsoid(groups.skeleton,boneC,0,.35,0,.52,.34,.34,'bones');
+// Organs
+const brain=ellipsoid(groups.organs,ORGANS.brain.color,0,2.78,.02,.36,.34,.38,'brain',.42);
+for(let i=0;i<18;i++){const a=i/18*Math.PI*2;ellipsoid(groups.organs,0xf7c3d0,Math.cos(a)*.24,2.78+Math.sin(i*2.7)*.17,.3,.11,.07,.07,'brain',.45)}
+const lungL=ellipsoid(groups.organs,ORGANS.lungs.color,-.34,1.62,.08,.3,.52,.27,'lungs',.38);
+const lungR=ellipsoid(groups.organs,ORGANS.lungs.color,.34,1.62,.08,.3,.52,.27,'lungs',.38);
+capsule(groups.organs,0xffd6de,0,2.05,.05,.09,.42,0,'lungs');
+const heart=new THREE.Group();heart.position.set(-.08,1.58,.34);groups.organs.add(heart);
+const hm=ellipsoid(heart,ORGANS.heart.color,0,.08,0,.25,.3,.24,'heart',.32);
+const tip=add(heart,new THREE.ConeGeometry(.22,.42,28),mat(ORGANS.heart.color,.32),.05,-.25,0,'heart');tip.rotation.z=Math.PI-.35;
+[-.13,.12].forEach(x=>capsule(heart,0xff758f,x,.38,0,.07,.18,x*2,'heart'));
+ellipsoid(groups.organs,ORGANS.liver.color,.22,.98,.24,.46,.24,.25,'liver',.38);
+const stomach=ellipsoid(groups.organs,ORGANS.stomach.color,-.3,.88,.27,.28,.38,.22,'stomach',.45);stomach.rotation.z=.55;
+for(let i=0;i<22;i++){const a=i*.78;ellipsoid(groups.organs,i%2?0xf09aa6:0xdd6b7d,Math.cos(a)*.34,.42-Math.floor(i/6)*.17,.3+Math.sin(a)*.05,.16,.11,.11,'intestines',.45)}
+[-1,1].forEach(s=>{const k=ellipsoid(groups.organs,ORGANS.kidneys.color,s*.43,.82,-.18,.16,.3,.14,'kidneys',.4);k.rotation.z=s*.25});
+// arteries / veins accents
+capsule(groups.organs,0xe63950,.08,1.05,-.05,.055,.95,.05);capsule(groups.organs,0x3a86ff,-.08,1.05,-.08,.055,.95,-.05);
+
+let selected=null,labelsOn=false,spin=false,rotX=.05,rotY=-.25,dist=9,targetY=.35;
+const labelEls={};
+Object.keys(ORGANS).forEach(k=>{const d=document.createElement('div');d.className='label';d.textContent=ORGANS[k].name;d.hidden=true;labelsBox.appendChild(d);labelEls[k]=d});
+function selectOrgan(key,focus=false){
+ selected=key;const o=ORGANS[key];if(!o)return;
+ document.getElementById('infoName').textContent=o.name;document.getElementById('infoText').textContent=o.text;document.getElementById('infoFact').textContent='Fact: '+o.fact;
+ Object.entries(organMeshes).forEach(([k,ms])=>ms.forEach(m=>{if(m.material.emissive)m.material.emissive.setHex(k===key?0x224433:0x000000)}));
+ if(focus&&organMeshes[key]?.[0]){const p=new THREE.Vector3();organMeshes[key][0].getWorldPosition(p);targetY=p.y;dist=6.4}
+ document.querySelector('[data-tab="info"]').click();
+}
+const organList=document.getElementById('organList');
+Object.entries(ORGANS).forEach(([k,o])=>{const b=document.createElement('button');b.className='organ';b.innerHTML=`<span class="dot" style="background:${o.css}"></span><span>${o.name}<small>${o.sub}</small></span>`;b.onclick=()=>{if(k==='bones')setLayer('skeleton',true);if(k==='muscles')setLayer('muscle',true);if(!['bones','muscles'].includes(k))setLayer('organs',true);selectOrgan(k,true)};organList.appendChild(b)});
+function setLayer(name,on){groups[name].visible=on;document.querySelector(`[data-layer="${name}"]`).classList.toggle('on',on)}
+document.querySelectorAll('.layer').forEach(b=>b.onclick=()=>setLayer(b.dataset.layer,!groups[b.dataset.layer].visible));
+document.getElementById('labelBtn').onclick=e=>{labelsOn=!labelsOn;e.target.classList.toggle('on',labelsOn)};
+document.getElementById('spinBtn').onclick=e=>{spin=!spin;e.target.classList.toggle('on',spin)};
+// Tabs
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x===b));['info','lessons','quiz'].forEach(t=>document.getElementById('tab-'+t).hidden=t!==b.dataset.tab)});
+// Lessons
+const LESSONS=[['Heart & Circulation','heart','Blood leaves the heart, delivers oxygen and nutrients, then returns for another cycle.'],['Breathing System','lungs','Air enters the lungs, oxygen crosses into blood, and carbon dioxide leaves when you exhale.'],['Brain & Nerves','brain','Signals travel between the brain and body so you can sense, think and move.'],['Digestive Journey','stomach','Food is broken down in the stomach, then nutrients are absorbed in the intestines.'],['Body Filters','kidneys','Kidneys and the liver clean blood and keep the body’s chemistry balanced.']];
+LESSONS.forEach(([t,k,txt])=>{const b=document.createElement('button');b.className='lesson';b.textContent=t;b.onclick=()=>{setLayer('organs',true);selectOrgan(k,true);document.getElementById('lessonText').textContent=txt;document.querySelector('[data-tab="lessons"]').click()};document.getElementById('lessonList').appendChild(b)});
+// Quiz
+const QUIZ=[['Which organ pumps blood around the body?',['Liver','Heart','Kidney'],1],['Where does oxygen enter the blood?',['Lungs','Stomach','Bones'],0],['Which organ controls memory and movement?',['Brain','Intestines','Liver'],0],['Which organs filter blood and make urine?',['Lungs','Kidneys','Muscles'],1],['Where are most nutrients absorbed?',['Small intestine','Heart','Brain'],0]];
+let qi=0,score=0,answered=false;
+function showQuiz(){answered=false;const q=QUIZ[qi];document.getElementById('quizQ').textContent=(qi+1)+'. '+q[0];const box=document.getElementById('quizOpts');box.innerHTML='';
+q[1].forEach((o,i)=>{const b=document.createElement('button');b.className='opt';b.textContent=o;b.onclick=()=>{if(answered)return;answered=true;const ok=i===q[2];b.classList.add(ok?'good':'bad');if(ok)score++;document.getElementById('score').textContent=`Score: ${score} / ${QUIZ.length}`};box.appendChild(b)})}
+document.getElementById('nextQ').onclick=()=>{qi=(qi+1)%QUIZ.length;if(qi===0)score=0;showQuiz()};showQuiz();
+// Pointer rotate / zoom / tap pick
+let pointers=new Map(),moved=0,lastPinch=0;
+const el=renderer.domElement;
+el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=0});
+el.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;const p=pointers.get(e.pointerId),dx=e.clientX-p.x,dy=e.clientY-p.y;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});moved+=Math.abs(dx)+Math.abs(dy);
+if(pointers.size===1){rotY+=dx*.008;rotX=Math.max(-.65,Math.min(.75,rotX+dy*.006))}
+else if(pointers.size===2){const a=[...pointers.values()],d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);if(lastPinch)dist=Math.max(5,Math.min(13,dist-(d-lastPinch)*.02));lastPinch=d}});
+function endPointer(e){const wasTap=moved<7&&pointers.size===1;pointers.delete(e.pointerId);lastPinch=0;if(wasTap)pick(e)}
+el.addEventListener('pointerup',endPointer);el.addEventListener('pointercancel',e=>pointers.delete(e.pointerId));
+el.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(5,Math.min(13,dist+e.deltaY*.01))},{passive:false});
+const ray=new THREE.Raycaster(),mouse=new THREE.Vector2();
+function pick(e){const r=el.getBoundingClientRect();mouse.set(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1);ray.setFromCamera(mouse,camera);
+const hits=ray.intersectObjects(pickables.filter(m=>{let o=m;while(o){if(!o.visible)return false;o=o.parent}return true}),false);
+if(hits[0])selectOrgan(hits[0].object.userData.organ)}
+function resize(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+const clock=new THREE.Clock(),v=new THREE.Vector3();
+function animate(){requestAnimationFrame(animate);const t=clock.getElapsedTime();
+ if(spin)rotY+=.006;body.rotation.set(rotX,rotY,0);body.position.y=Math.sin(t*1.2)*.025;
+ camera.position.set(0,targetY+1.35,dist);camera.lookAt(0,targetY,0);
+ const beat=1+Math.max(0,Math.sin(t*6.2))*.13;heart.scale.setScalar(beat);
+ const breath=1+Math.sin(t*1.7)*.055;lungL.scale.set(.3*breath,.52,.27*breath);lungR.scale.copy(lungL.scale);
+ ring.rotation.z=t*.25;
+ Object.entries(labelEls).forEach(([k,d])=>{const ms=organMeshes[k];let vis=labelsOn&&ms&&ms.some(m=>{let o=m;while(o){if(!o.visible)return false;o=o.parent}return true});
+  if(!vis){d.hidden=true;return}ms[0].getWorldPosition(v);v.project(camera);d.hidden=v.z>1;d.style.left=((v.x*.5+.5)*view.clientWidth)+'px';d.style.top=((-v.y*.5+.5)*view.clientHeight)+'px'});
+ renderer.render(scene,camera)}
+animate();
+</script></body></html>
